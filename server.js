@@ -262,12 +262,15 @@ function loadTimestampDB() {
 }
 
 function saveTimestampDB(db) {
+  if (Object.keys(db).length === 0 && fs.existsSync(TIMESTAMP_DB_FILE)) {
+      return;
+  }
   writeJsonAtomicSync(TIMESTAMP_DB_FILE, db);
 }
 
 function makeFingerprint(msg) {
   const raw = normalizeContentToText(msg.content);
-  const content = raw.trim().slice(0, 150);
+  const content = raw.trim().slice(0, 30);
   return `${msg.role}::${content}`;
 }
 
