@@ -290,13 +290,22 @@ function makeFingerprintStripped(msg) {
 }
 
 function extractTimestampWithMemory(msg, tsDB) {
-  const fromContent = extractTimestamp(normalizeContentToText(msg.content));
-  if (fromContent) return fromContent;
-  const fp = makeFingerprint(msg);
-  if (tsDB[fp]) return new Date(tsDB[fp]);
-  const fpStripped = makeFingerprintStripped(msg);
-  if (tsDB[fpStripped]) return new Date(tsDB[fpStripped]);
-  return null;
+    const fromContent = extractTimestamp(normalizeContentToText(msg.content));
+    if (fromContent) return fromContent;
+    
+    const fp = makeFingerprint(msg);
+    if (tsDB[fp]) return new Date(tsDB[fp]);
+    
+    const fpStripped = makeFingerprintStripped(msg);
+    if (tsDB[fpStripped]) return new Date(tsDB[fpStripped]);
+    
+    // 【终极大招】：如果暗号对不上，直接取小本本里最后一条时间！
+    const values = Object.values(tsDB);
+    if (values.length > 0) {
+        return new Date(values[values.length - 1]);
+    }
+    
+    return null; 
 }
 
 // ========================
