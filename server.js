@@ -265,6 +265,15 @@ function saveTimestampDB(db) {
   if (Object.keys(db).length === 0 && fs.existsSync(TIMESTAMP_DB_FILE)) {
       return;
   }
+
+  const keys = Object.keys(db);
+  if (keys.length > 0) {
+      const latestKey = keys[keys.length - 1];
+      const newDb = {};
+      newDb[latestKey] = db[latestKey];
+      db = newDb;
+  }
+  
   writeJsonAtomicSync(TIMESTAMP_DB_FILE, db);
 }
 
