@@ -279,7 +279,7 @@ function saveTimestampDB(db) {
 
 function makeFingerprint(msg) {
   const raw = normalizeContentToText(msg.content);
-  const content = raw.trim().slice(0, 30);
+  const content = raw.trim().slice(0, 150);
   return `${msg.role}::${content}`;
 }
 
