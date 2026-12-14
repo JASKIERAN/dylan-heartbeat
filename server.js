@@ -221,8 +221,31 @@ function loadTimeline() {
 // 保存 timeline（保留 SP）
 // ========================
 function saveTimeline(messages) {
-  const sp = messages.find(m => m.role === "system");
+  if (!Array.isArray(messages) || messages.length === 0) return;
+
   const nonSP = messages.filter(m => m.role !== "system");
+
+  // 拦截 Kelivo 后台记忆提取/守门判断，避免它覆盖真实聊天时间线
+  if (nonSP.length === 1 && nonSP[0].role === "user") {
+    const raw = typeof nonSP[0].content === "string"
+      ? nonSP[0].content
+      : JSON.stringify(nonSP[0].content || "");
+
+    const isMemoryJob =
+      raw.includes("分析以下对话") ||
+      raw.includes("值得长期记忆") ||
+      raw.includes("提取用户画像") ||
+      raw.includes("判断是否值得记忆") ||
+      raw.includes("记忆模型") ||
+      raw.includes("<user_memory>") ||
+      raw.includes("<gate>");
+
+    if (isMemoryJob) {
+      return; // 这类后台请求照常转发给模型，但不覆盖时间线
+    }
+  }
+
+  const sp = messages.find(m => m.role === "system");
   const trimmed = nonSP.slice(-49);
   const final = sp ? [sp, ...trimmed] : trimmed;
   writeJsonAtomicSync(TIMELINE_FILE, final);
