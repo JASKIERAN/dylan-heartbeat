@@ -335,6 +335,16 @@ function shouldWake(lastUserTime) {
 function parseTimelineTimestamp(value) {
   const text = String(value || "");
   const match = text.match(/（?\s*(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[ T]?)(\d{1,2})[:：](\d{2})/);
+  
+  // 新增：匹配消息末尾的 <current_time>YYYY-MM-DDTHH:mm:ss+08:00</current_time>
+  if (!match) {
+      match = text.match(/<current_time>(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2})<\/current_time>/);
+      if (match) {
+          const date = new Date(match[1]);
+          if (!isNaN(date.getTime())) return date;
+      }
+  }
+    
   if (!match) return null;
   const [, yyyy, , month, day, hour, minute] = match;
   return zonedWallTimeToDate({ year: yyyy, month, day, hour, minute }, TIME_ZONE);
