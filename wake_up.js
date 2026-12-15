@@ -351,16 +351,37 @@ function parseTimelineTimestamp(value) {
 }
 
 function getLastUserTime(messages) {
-  const reversed = [...messages].reverse();
+  const reversed = [...(messages || [])].reverse();
+
   for (const msg of reversed) {
     if (msg.role === "user") {
       const content = normalizeContentToText(msg.content);
-      // 批注 2026-07-15：兼容 Kelivo 时间前缀 "YYYY-MM-DDHH:mm"；
-      // 旧的 "YYYY-MM-DD HH:mm" 仍然可用，避免无空格时间导致 wake-up 误判没有用户时间。
       const parsed = parseTimelineTimestamp(content);
       if (parsed) return parsed;
     }
   }
+
+  // 兜底：时间线里解析不到时，从 message_timestamps.json 取最新时间
+  try {
+    const tsPath = runtimeFile("message_timestamps.json");
+    if (fs.existsSync(tsPath)) {
+      const db = JSON.parse(fs.readFileSync(tsPath, "utf-8"));
+      const values = Object.values(db || {});
+      let latest = null;
+
+      for (const value of values) {
+        const d = new Date(value);
+        if (!isNaN(d.getTime()) && (!latest || d.getTime() > latest.getTime())) {
+          latest = d;
+        }
+      }
+
+      if (latest) return latest;
+    }
+  } catch (err) {
+    // 忽略兜底读取失败，下面仍返回 null
+  }
+
   return null;
 }
 
