@@ -32,6 +32,18 @@ const app = Fastify({
 });
 
 app.register(require("@fastify/formbody"));
+app.setErrorHandler((err, request, reply) => {
+  if (reply.raw?.headersSent || reply.sent) {
+    console.error("[gateway] 响应头已发送，忽略二次错误:", err?.code || err?.message || err);
+    if (reply.raw && !reply.raw.writableEnded) {
+      try { reply.raw.end(); } catch (_) {}
+    }
+    return;
+  }
+
+  console.error("[gateway] 请求错误:", err);
+  reply.code(500).send({ error: err?.message || "Internal Server Error" });
+});
 
 const PORT = Number(process.env.PORT) || 3000;
 const TARGET_API_URL = process.env.TARGET_API_URL;
@@ -773,10 +785,20 @@ app.post("/v1/chat/completions", async (req, reply) => {
       reply.raw.write(value);
     }
     reply.raw.end();
-  } catch (err) {
-    console.error(err);
-    reply.code(500).send({ error: err.message });
+ } catch (err) {
+  console.error(err);
+
+  // 如果响应头已经发给客户端（例如流式输出中途断流），
+  // 绝对不能再调用 reply.code(500).send，只安全结束当前响应
+  if (reply.raw?.headersSent || reply.sent) {
+    if (reply.raw && !reply.raw.writableEnded) {
+      try { reply.raw.end(); } catch (_) {}
+    }
+    return;
   }
+
+  reply.code(500).send({ error: err.message });
+}
 });
 
 // ========================
