@@ -237,7 +237,7 @@ function saveTimeline(messages) {
 
   const nonSP = messages.filter(m => m.role !== "system");
 
-  // 硬规则：只有1-2条非系统消息、且不含 current_time 的，属于后台记忆/摘要请求，禁止覆盖时间线
+  // 拦截 Kelivo 后台记忆/摘要的单条请求，禁止覆盖时间线
   if (nonSP.length <= 2) {
     const joined = nonSP.map(m => {
       const c = m.content;
@@ -249,24 +249,57 @@ function saveTimeline(messages) {
     }
   }
 
-  // 保留已有的特殊唤醒事件，避免被正常聊天时间线覆盖擦掉
+  const isWakeEvent = (m) => {
+    if (!m || m.role !== "assistant") return false;
+    const text = typeof m.content === "string" ? m.content : JSON.stringify(m.content || "");
+    return /自动唤醒/.test(text) ||
+           /刚刚给用户发了.*推送/.test(text) ||
+           /本次未发送推送/.test(text);
+  };
+
+  const getMsgTime = (m) => {
+    const text = typeof m.content === "string" ? m.content : JSON.stringify(m.content || "");
+
+    let match = text.match(/<current_time>([^<]+)<\/current_time>/);
+    if (match) {
+      const t = Date.parse(match[1]);
+      if (!Number.isNaN(t)) return t;
+    }
+
+    match = text.match(/（(\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?) /);
+    if (match) {
+      const t = Date.parse(match[1].replace(" ", "T") + "+08:00");
+      if (!Number.isNaN(t)) return t;
+    }
+
+    return null;
+  };
+
   let existingEvents = [];
   try {
     if (fs.existsSync(TIMELINE_FILE)) {
       const oldTimeline = fs.readJsonSync(TIMELINE_FILE);
       if (Array.isArray(oldTimeline)) {
-        existingEvents = oldTimeline.filter(isSpecialEvent);
+        existingEvents = oldTimeline.filter(isWakeEvent);
       }
     }
   } catch (_) {}
 
-  const incomingNonSP = nonSP.filter(m => !isSpecialEvent(m));
-  const mergedNonSP = [...incomingNonSP, ...existingEvents];
+  const incomingNonSP = nonSP.filter(m => !isWakeEvent(m));
 
+  const seen = new Set();
+  const mergedNonSP = [...incomingNonSP, ...existingEvents].filter(m => {
+    const key = `${m?.role}|${m?.position}|${typeof m?.content === "string" ? m.content : JSON.stringify(m?.content || "")}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  // 按真实消息时间排序；没有时间戳的保持原有相对顺序
   mergedNonSP.sort((a, b) => {
-    const pa = Number(a?.position);
-    const pb = Number(b?.position);
-    if (Number.isFinite(pa) && Number.isFinite(pb)) return pa - pb;
+    const ta = getMsgTime(a);
+    const tb = getMsgTime(b);
+    if (ta !== null && tb !== null && ta !== tb) return ta - tb;
     return 0;
   });
 
