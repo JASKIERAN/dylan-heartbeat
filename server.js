@@ -249,8 +249,29 @@ function saveTimeline(messages) {
     }
   }
 
+  // 保留已有的特殊唤醒事件，避免被正常聊天时间线覆盖擦掉
+  let existingEvents = [];
+  try {
+    if (fs.existsSync(TIMELINE_FILE)) {
+      const oldTimeline = fs.readJsonSync(TIMELINE_FILE);
+      if (Array.isArray(oldTimeline)) {
+        existingEvents = oldTimeline.filter(isSpecialEvent);
+      }
+    }
+  } catch (_) {}
+
+  const incomingNonSP = nonSP.filter(m => !isSpecialEvent(m));
+  const mergedNonSP = [...incomingNonSP, ...existingEvents];
+
+  mergedNonSP.sort((a, b) => {
+    const pa = Number(a?.position);
+    const pb = Number(b?.position);
+    if (Number.isFinite(pa) && Number.isFinite(pb)) return pa - pb;
+    return 0;
+  });
+
   const sp = messages.find(m => m.role === "system");
-  const trimmed = nonSP.slice(-49);
+  const trimmed = mergedNonSP.slice(-49);
   const final = sp ? [sp, ...trimmed] : trimmed;
   writeJsonAtomicSync(TIMELINE_FILE, final);
 }
