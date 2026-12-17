@@ -237,16 +237,13 @@ function saveTimeline(messages) {
 
   const nonSP = messages.filter(m => m.role !== "system");
 
-  // 拦截 Kelivo 后台记忆/摘要的单条请求，禁止覆盖时间线
+  // 拦截 Kelivo 后台单条记忆/摘要请求，禁止覆盖时间线
   if (nonSP.length <= 2) {
     const joined = nonSP.map(m => {
       const c = m.content;
       return typeof c === "string" ? c : JSON.stringify(c || "");
     }).join("\n");
-
-    if (!joined.includes("<current_time")) {
-      return;
-    }
+    if (!joined.includes("<current_time")) return;
   }
 
   const isWakeEvent = (m) => {
@@ -258,17 +255,19 @@ function saveTimeline(messages) {
   };
 
   const getMsgTime = (m) => {
+    if (!m) return null;
     const text = typeof m.content === "string" ? m.content : JSON.stringify(m.content || "");
 
     let match = text.match(/<current_time>([^<]+)<\/current_time>/);
     if (match) {
-      const t = Date.parse(match[1]);
+      const t = Date.parse(match[1].trim());
       if (!Number.isNaN(t)) return t;
     }
 
-    match = text.match(/（(\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?) /);
+    match = text.match(/[（(]\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}(?::\d{2})?)/);
     if (match) {
-      const t = Date.parse(match[1].replace(" ", "T") + "+08:00");
+      const timePart = match[2].length === 5 ? match[2] + ":00" : match[2];
+      const t = Date.parse(`${match[1]}T${timePart}+08:00`);
       if (!Number.isNaN(t)) return t;
     }
 
@@ -295,16 +294,38 @@ function saveTimeline(messages) {
     return true;
   });
 
-  // 按真实消息时间排序；没有时间戳的保持原有相对顺序
-  mergedNonSP.sort((a, b) => {
-    const ta = getMsgTime(a);
-    const tb = getMsgTime(b);
-    if (ta !== null && tb !== null && ta !== tb) return ta - tb;
-    return 0;
+  // 先按原顺序给无时间消息填参考时间
+  let lastT = null;
+  const decorated = mergedNonSP.map((m, idx) => {
+    let t = getMsgTime(m);
+    if (t === null && lastT !== null) t = lastT;
+    if (t !== null) lastT = t;
+    return { m, t, idx };
   });
 
+  let nextT = null;
+  for (let i = decorated.length - 1; i >= 0; i--) {
+    if (decorated[i].t === null && nextT !== null) {
+      decorated[i].t = nextT;
+    } else if (decorated[i].t !== null) {
+      nextT = decorated[i].t;
+    }
+  }
+
+  decorated.sort((a, b) => {
+    if (a.t !== null && b.t !== null && a.t !== b.t) return a.t - b.t;
+    return a.idx - b.idx;
+  });
+
+  const sortedNonSP = decorated.map(item => item.m);
+
+  // 重排 position，彻底避免 65 / 65.5 / 66 倒挂
+  const trimmed = sortedNonSP.slice(-49).map((m, idx) => ({
+    ...m,
+    position: idx + 1
+  }));
+
   const sp = messages.find(m => m.role === "system");
-  const trimmed = mergedNonSP.slice(-49);
   const final = sp ? [sp, ...trimmed] : trimmed;
   writeJsonAtomicSync(TIMELINE_FILE, final);
 }
